@@ -11,6 +11,26 @@ typedef struct {
     char email[50];
 } Contato;
 
+// Descarta o restante da linha digitada
+void descartarLinha(void) {
+    int ch;
+    while ((ch = getchar()) != '\n' && ch != EOF) {}
+}
+
+// Lê uma linha sem o '\n' (o que passar do tamanho é descartado)
+void lerLinha(char *buf, size_t tam) {
+    if (fgets(buf, (int) tam, stdin) == NULL) {
+        buf[0] = '\0';
+        return;
+    }
+    size_t n = strcspn(buf, "\n");
+    if (buf[n] == '\n') {
+        buf[n] = '\0';
+    } else {
+        descartarLinha();
+    }
+}
+
 void adicionarContato(const char* nome_arquivo) {
     FILE *file = fopen(nome_arquivo, "ab");
     if (!file) {
@@ -19,24 +39,27 @@ void adicionarContato(const char* nome_arquivo) {
     }
 
     Contato c;
+    memset(&c, 0, sizeof(Contato));
     printf("Nome: ");
-    fgets(c.nome, 50, stdin); strtok(c.nome, "\n");
+    lerLinha(c.nome, sizeof(c.nome));
 
     printf("Telefone: ");
-    fgets(c.telefone, 20, stdin); strtok(c.telefone, "\n");
+    lerLinha(c.telefone, sizeof(c.telefone));
 
     printf("Data de nascimento (dia mes ano): ");
-    scanf("%d %d %d", &c.dn_dia, &c.dn_mes, &c.dn_ano);
-    getchar(); // Consumir \n do scanf
+    if (scanf("%d %d %d", &c.dn_dia, &c.dn_mes, &c.dn_ano) != 3) {
+        c.dn_dia = c.dn_mes = c.dn_ano = 0;
+    }
+    descartarLinha(); // Consumir o resto da linha do scanf
 
     printf("Cidade: ");
-    fgets(c.cidade, 30, stdin); strtok(c.cidade, "\n");
+    lerLinha(c.cidade, sizeof(c.cidade));
 
     printf("CEP: ");
-    fgets(c.cep, 12, stdin); strtok(c.cep, "\n");
+    lerLinha(c.cep, sizeof(c.cep));
 
     printf("Email: ");
-    fgets(c.email, 50, stdin); strtok(c.email, "\n");
+    lerLinha(c.email, sizeof(c.email));
 
     fwrite(&c, sizeof(Contato), 1, file);
     fclose(file);
@@ -52,11 +75,11 @@ void buscarContato(const char* nome_arquivo) {
 
     char nome_busca[50];
     printf("Digite o nome a buscar: ");
-    fgets(nome_busca, 50, stdin); strtok(nome_busca, "\n");
+    lerLinha(nome_busca, sizeof(nome_busca));
 
     Contato c;
     int encontrado = 0;
-    while (fread(&c, sizeof(Contato), 1, file)) {
+    while (fread(&c, sizeof(Contato), 1, file) == 1) {
         if (strcmp(c.nome, nome_busca) == 0) {
             printf("\nContato encontrado:\n");
             printf("Nome: %s\nTelefone: %s\nData de nascimento: %02d/%02d/%04d\nCidade: %s\nCEP: %s\nEmail: %s\n",
@@ -73,14 +96,16 @@ void buscarContato(const char* nome_arquivo) {
     fclose(file);
 }
 
-int main() {
+int main(void) {
     const char* nome_arquivo = "agenda.dat";
-    int opcao;
+    int opcao = 0;
 
     do {
         printf("\n1 - Adicionar contato\n2 - Buscar contato\n0 - Sair\nEscolha: ");
-        scanf("%d", &opcao);
-        getchar(); // Consumir \n do scanf
+        if (scanf("%d", &opcao) != 1) {
+            opcao = feof(stdin) ? 0 : -1; // fim da entrada encerra; texto inválido cai no default
+        }
+        descartarLinha(); // Consumir o resto da linha do scanf
 
         switch(opcao) {
             case 1:
@@ -100,6 +125,5 @@ int main() {
     return 0;
 }
 
-//gcc -o agenda programa.c
+//gcc 1.c -o agenda
 //./agenda
-

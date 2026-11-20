@@ -1,20 +1,23 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <math.h>
 #include <time.h>
 
 int compara(const void* a, const void* b) {
-    return *(int*) a - *(int*) b;
+    return *(const int*) a - *(const int*) b;
 }
 
 int* geraVetor(int n) {
-    int* v = malloc(sizeof(int) * (n + 1));
-     
+    int* v = malloc(sizeof(int) * (n + 1)); // +1 para a sentinela
+    if (v == NULL) {
+        printf("Erro: memoria insuficiente.\n");
+        exit(1);
+    }
+
     for (int i = 0; i < n; i++) {
         v[i] = rand() % n;
     }
 
-    qsort(v, n, sizeof(int), compara);
+    qsort(v, (size_t) n, sizeof(int), compara);
 
     return v;
 }
@@ -81,7 +84,11 @@ int pesquisaInterpolacao(int chave, int v[], int n) {
                 }
         }
         
-        meio = inicio + (((double) (fim - inicio) / (v[fim] - v[inicio])) * (chave - v[inicio]));
+        if (v[fim] == v[inicio]) {
+            meio = inicio; // valores repetidos: evita divisão por zero
+        } else {
+            meio = inicio + (((double) (fim - inicio) / (v[fim] - v[inicio])) * (chave - v[inicio]));
+        }
         
         contador++;
         if (chave == v[meio]) {    
@@ -98,8 +105,9 @@ int pesquisaInterpolacao(int chave, int v[], int n) {
     return contador; //insucesso
 }
 
-int main() {
+int main(void) {
     int n = 10000;
+    srand((unsigned) time(NULL));
     int* v = geraVetor(n);
 
     int chave = v[rand() % n];
@@ -119,4 +127,7 @@ int main() {
     printf(
         "Pesquisa por interpolacao - caso medio: %d\n", 
         pesquisaInterpolacao(chave, v, n));
+
+    free(v);
+    return 0;
 }

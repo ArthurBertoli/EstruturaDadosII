@@ -1,10 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <math.h>
+#include <string.h>
 #include <time.h>
-#include <unistd.h>
 
-#define FILE_SIZE 100000 // numereo de registros no arquivo
+#define FILE_SIZE 100000 // numero de registros no arquivo (há ainda 1 registro extra, a sentinela)
 
 unsigned int id_min_value, id_max_value; // valor do primeiro e último id criado
 
@@ -22,21 +21,23 @@ typedef struct t_register { // registro grande para fazer o arquivo ficar grande
 	} address;
 } Register;
 
-int generateFile();
+int generateFile(void);
 int linearSearch(unsigned int key);
 int sentinelLinearSearch(unsigned int key);
 int binarySearch(unsigned int key);
 int interpolationSearch(unsigned int key);
 
-int main() {
+int main(void) {
     int i;
-    
+
+    srand((unsigned) time(NULL));
+
     printf("Criando arquivo...");
     if(generateFile())
 		return 1; // saida com erro ao tentar criar o arquivo
 
 	for(i=0; i<20; i++) {
-		unsigned int key = rand() % id_max_value;
+		unsigned int key = (unsigned int) rand() % id_max_value;
 		printf("\nProcurando chave %u :\n", key);
 		printf("Pesquisa Sequencial: ");
 		linearSearch(key);
@@ -47,22 +48,36 @@ int main() {
         printf("Pesquisa por Interpolação: ");
         interpolationSearch(key);
 	}
+	return 0;
 }
 
-int generateFile() {
+int generateFile(void) {
 	FILE *fileOut;
+	FILE *fileIn;
 	Register r;
 	int i;
 
-	if (access("arquivo.bin", F_OK) == 0) {
+	memset(&r, 0, sizeof(Register));
+
+	// fopen no lugar de access() (unistd.h), que não existe em todos os compiladores
+	if ((fileIn = fopen("arquivo.bin", "rb")) != NULL) {
 		printf("\rArquivo já criado anteriormente!\n");
-        
+
         // armazena primeiro e último id para pesquisa por interpolação
-        FILE *fileIn = fopen("arquivo.bin", "rb");
-        fread(&r, sizeof(Register), 1, fileIn);
+        // (o último registro real fica na posição FILE_SIZE-1; o registro seguinte é a
+        // sentinela, que é sobrescrita a cada pesquisa com sentinela)
+        if (fread(&r, sizeof(Register), 1, fileIn) != 1) {
+            printf("Erro na leitura do arquivo! Apague arquivo.bin e execute novamente.\n");
+            fclose(fileIn);
+            return 1;
+        }
         id_min_value = r.id_person;
-        fseek(fileIn, -sizeof(Register), SEEK_END);
-        fread(&r, sizeof(Register), 1, fileIn);
+        fseek(fileIn, (long)(FILE_SIZE - 1) * (long)sizeof(Register), SEEK_SET);
+        if (fread(&r, sizeof(Register), 1, fileIn) != 1) {
+            printf("Erro na leitura do arquivo! Apague arquivo.bin e execute novamente.\n");
+            fclose(fileIn);
+            return 1;
+        }
         id_max_value = r.id_person;
         fclose(fileIn);
     } else {
@@ -73,9 +88,13 @@ int generateFile() {
         }
         id_max_value = 0;
         for(i=0; i<FILE_SIZE; i++) {
-            id_max_value = r.id_person = id_max_value + 1 + (rand() % 5); // próximo id aleatório em sequencia
+            id_max_value = r.id_person = id_max_value + 1 + (unsigned int)(rand() % 5); // próximo id aleatório em sequencia
             if(i==0) id_min_value = r.id_person; // guarda primeiro id para pesquisa por interpolação
-            fwrite(&r, sizeof(Register), 1, fileOut); // TODO: testar se conseguiu gravar (disco cheio, por exemplo)
+            if (fwrite(&r, sizeof(Register), 1, fileOut) != 1) {
+                printf("Erro na gravação do arquivo!\n");
+                fclose(fileOut);
+                return 1;
+            }
         }
         fwrite(&r, sizeof(Register), 1, fileOut); // registro extra para sentinela
         fclose(fileOut);
@@ -93,10 +112,11 @@ int linearSearch(unsigned int key) {
 		printf("Erro na abertura do arquivo de entrada!");
 		return 2;
 	}
-	while( !feof(fileIn) ) {
-		fread(&r, sizeof(Register), 1, fileIn); // TODO: testar se conseguiu ler (arquivo manipulado/removido durante leitura)
+	// percorre só os FILE_SIZE registros reais (sem a sentinela) e para se a leitura falhar
+	while( count < FILE_SIZE && fread(&r, sizeof(Register), 1, fileIn) == 1 ) {
 		if(r.id_person == key) {
 			printf("registro %u localizado na posição %d do arquivo!\n", key, count);
+			fclose(fileIn);
 			return 0; // saída sem erro - registro localizado
 		}
         count++;
@@ -110,7 +130,6 @@ int sentinelLinearSearch(unsigned int key) {
 	FILE *fileIn;
 	Register r;
 	int count=0;
-	long file_position;
 
 	if((fileIn = fopen("arquivo.bin", "r+b")) == NULL) {
 		printf("Erro na abertura do arquivo de entrada!");
@@ -118,28 +137,28 @@ int sentinelLinearSearch(unsigned int key) {
 	}
 
 	// marca sentinela (chave de busca) no final do arquivo
-	fseek(fileIn, -sizeof(Register), SEEK_END);
+	memset(&r, 0, sizeof(Register));
+	fseek(fileIn, (long)FILE_SIZE * (long)sizeof(Register), SEEK_SET);
 	r.id_person = key;
 	fwrite(&r, sizeof(Register), 1, fileIn); // TODO: testar se conseguiu gravar
 	fseek(fileIn, 0L, SEEK_SET);
 
-	// pesquisa até encontrar registro
-	fread(&r, sizeof(Register), 1, fileIn); // TODO: testar se conseguiu ler (arquivo manipulado/removido durante leitura)
-	while( r.id_person != key ) {
-		fread(&r, sizeof(Register), 1, fileIn); // TODO: testar se conseguiu ler (arquivo manipulado/removido durante leitura)
+	// pesquisa até encontrar registro (a sentinela garante a parada; o teste do fread evita laço infinito)
+	while( fread(&r, sizeof(Register), 1, fileIn) == 1 && r.id_person != key ) {
 		count++;
 	}
+	fclose(fileIn);
 	if(count < FILE_SIZE) {
 		printf("registro %u localizado na posição %d do arquivo!\n", key, count);
-	} else {
-		printf("registro %u NÃO localizado!\n", key);
+		return 0; // saída sem erro - registro localizado
 	}
-	fclose(fileIn);
+	printf("registro %u NÃO localizado!\n", key);
 	return 1; // saida com erro
 }
 
 int binarySearch(unsigned int key) {
-    unsigned int low = 0, high = FILE_SIZE;
+    // índices com sinal: com unsigned, "middle - 1" com middle == 0 dava a volta
+    long low = 0, high = FILE_SIZE - 1; // FILE_SIZE seria a sentinela, que não faz parte dos dados
     FILE *fileIn;
     Register r;
     int count=0;
@@ -149,12 +168,13 @@ int binarySearch(unsigned int key) {
         return 2;
     }
     while(low <= high) {
-        unsigned int middle = (low + high) / 2;
+        long middle = (low + high) / 2;
         count++;
-        fseek(fileIn, middle*sizeof(Register), SEEK_SET);
-        fread(&r, sizeof(Register), 1, fileIn); // TODO: testar se conseguiu ler (arquivo manipulado/removido durante leitura)
+        fseek(fileIn, middle * (long)sizeof(Register), SEEK_SET);
+        if (fread(&r, sizeof(Register), 1, fileIn) != 1) break;
         if(r.id_person == key) {
-            printf("registro %u localizado na posição %d do arquivo em %d passos!\n", key, middle, count);
+            printf("registro %u localizado na posição %ld do arquivo em %d passos!\n", key, middle, count);
+            fclose(fileIn);
             return 0; // saída sem erro - registro localizado
         } else if (key < r.id_person) {
             high = middle - 1;
@@ -168,7 +188,8 @@ int binarySearch(unsigned int key) {
 }
 
 int interpolationSearch(unsigned int key) {
-    unsigned int low = 0, high = FILE_SIZE, min = id_min_value, max = id_max_value;
+    long low = 0, high = FILE_SIZE - 1;
+    unsigned int min = id_min_value, max = id_max_value;
     FILE *fileIn;
     Register r;
     int count=0;
@@ -177,13 +198,20 @@ int interpolationSearch(unsigned int key) {
         printf("Erro na abertura do arquivo de entrada!");
         return 2;
     }
-    while(low <= high) {
-        unsigned int middle = low + (((double) (high - low) / (max - min)) * (key - min));
+    // a chave precisa estar entre min e max: fora disso a interpolação sai do intervalo
+    while(low <= high && key >= min && key <= max) {
+        long middle;
+        if (max == min) {
+            middle = low; // evita divisão por zero
+        } else {
+            middle = low + (long)(((double) (high - low) / (max - min)) * (key - min));
+        }
         count++;
-        fseek(fileIn, middle*sizeof(Register), SEEK_SET);
-        fread(&r, sizeof(Register), 1, fileIn); // deveria testar se conseguiu ler (arquivo manipulado/removido durante leitura)
+        fseek(fileIn, middle * (long)sizeof(Register), SEEK_SET);
+        if (fread(&r, sizeof(Register), 1, fileIn) != 1) break; // deveria testar se conseguiu ler (arquivo manipulado/removido durante leitura)
         if(r.id_person == key) {
-            printf("registro %u localizado na posição %d do arquivo em %d passos!\n", key, middle, count);
+            printf("registro %u localizado na posição %ld do arquivo em %d passos!\n", key, middle, count);
+            fclose(fileIn);
             return 0; // saída sem erro - registro localizado
         } else if (key < r.id_person) {
             high = middle - 1;

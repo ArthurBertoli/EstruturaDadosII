@@ -1,8 +1,13 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include "turno.h"
 
 void enfileirar(NoFila** fila, Personagem* p) {
     NoFila* novo = malloc(sizeof(NoFila));
+    if (novo == NULL) {
+        fprintf(stderr, "Erro: falha na alocação de memória para a fila de turnos.\n");
+        exit(EXIT_FAILURE);
+    }
     novo->personagem = p;
     novo->prox = NULL;
 

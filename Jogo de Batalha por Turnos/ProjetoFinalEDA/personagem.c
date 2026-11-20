@@ -1,10 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h> 
+#include <math.h>
 
 #include "personagem.h"
-#include "mapa.h" 
+#include "mapa.h"
 
 Personagem* criarPersonagem(const char* nome, int hp, int ataque, int x, int y, int equipe) {
     Personagem* p = (Personagem*) malloc(sizeof(Personagem));
@@ -12,7 +12,9 @@ Personagem* criarPersonagem(const char* nome, int hp, int ataque, int x, int y, 
         fprintf(stderr, "Erro: Falha na alocação de memória para Personagem '%s'.\n", nome);
         exit(EXIT_FAILURE);
     }
-    strcpy(p->nome, nome);
+    /* copia limitada ao tamanho do campo, sempre terminada em '\0' */
+    strncpy(p->nome, nome, sizeof(p->nome) - 1);
+    p->nome[sizeof(p->nome) - 1] = '\0';
     p->hp = hp;
     p->ataque = ataque;
     p->x = x;
@@ -20,7 +22,7 @@ Personagem* criarPersonagem(const char* nome, int hp, int ataque, int x, int y, 
     p->equipe = equipe;
     p->left = NULL;
     p->right = NULL;
-    p->height = 1; 
+    p->height = 1;
     return p;
 }
 
@@ -40,7 +42,7 @@ int getAltura(Personagem* no) {
     return no->height;
 }
 
-void atualizarAltura(Personagem* no) {
+static void atualizarAltura(Personagem* no) {
     if (no != NULL) {
         int leftHeight = getAltura(no->left);
         int rightHeight = getAltura(no->right);
@@ -80,13 +82,33 @@ Personagem* rotacaoEsquerda(Personagem* x) {
     return y;
 }
 
-Personagem* encontrarMinimoAVL(Personagem* no) {
-    Personagem* atual = no;
-    while (atual->left != NULL)
-        atual = atual->left;
-    return atual;
-}
+/* Atualiza a altura do nó e aplica as rotações necessárias (usado na remoção). */
+static Personagem* balancearNo(Personagem* no) {
+    if (no == NULL)
+        return NULL;
 
+    atualizarAltura(no);
+
+    int balanceamento = getBalanceamento(no);
+
+    if (balanceamento > 1 && getBalanceamento(no->left) >= 0)
+        return rotacaoDireita(no);
+
+    if (balanceamento > 1 && getBalanceamento(no->left) < 0) {
+        no->left = rotacaoEsquerda(no->left);
+        return rotacaoDireita(no);
+    }
+
+    if (balanceamento < -1 && getBalanceamento(no->right) <= 0)
+        return rotacaoEsquerda(no);
+
+    if (balanceamento < -1 && getBalanceamento(no->right) > 0) {
+        no->right = rotacaoDireita(no->right);
+        return rotacaoEsquerda(no);
+    }
+
+    return no;
+}
 
 Personagem* inserirPersonagemAVL(Personagem* no, Personagem* novoPersonagem) {
     if (no == NULL)
@@ -98,8 +120,8 @@ Personagem* inserirPersonagemAVL(Personagem* no, Personagem* novoPersonagem) {
         no->left = inserirPersonagemAVL(no->left, novoPersonagem);
     else if (cmp > 0)
         no->right = inserirPersonagemAVL(no->right, novoPersonagem);
-    else 
-        return no; 
+    else
+        return no;
     atualizarAltura(no);
 
     int balanceamento = getBalanceamento(no);
@@ -123,62 +145,56 @@ Personagem* inserirPersonagemAVL(Personagem* no, Personagem* novoPersonagem) {
     return no;
 }
 
+/* Desliga o menor nó da subárvore e o devolve em *minimo. */
+static Personagem* desligarMinimoAVL(Personagem* no, Personagem** minimo) {
+    if (no->left == NULL) {
+        *minimo = no;
+        return no->right;
+    }
+    no->left = desligarMinimoAVL(no->left, minimo);
+    return balancearNo(no);
+}
+
+/*
+ * Remove da árvore o personagem com o nome informado.
+ * Os nós são religados (e não copiados), e o personagem removido NÃO é
+ * liberado aqui: ele ainda pode estar na fila de turnos, que é quem o libera.
+ * Copiar os dados de um nó para outro e liberar o nó de origem deixava
+ * ponteiros inválidos na fila de turnos.
+ */
 Personagem* removerPersonagemAVL(Personagem* no, const char* nome) {
     if (no == NULL)
         return no;
 
     int cmp = strcmp(nome, no->nome);
 
-    if (cmp < 0)
+    if (cmp < 0) {
         no->left = removerPersonagemAVL(no->left, nome);
-    else if (cmp > 0)
+    } else if (cmp > 0) {
         no->right = removerPersonagemAVL(no->right, nome);
-    else {
-        if ((no->left == NULL) || (no->right == NULL)) {
-            Personagem* temp = no->left ? no->left : no->right;
+    } else {
+        Personagem* esquerda = no->left;
+        Personagem* direita = no->right;
 
-            if (temp == NULL) {
-                temp = no;
-                no = NULL;
-            } else 
-                *no = *temp;
-            free(temp);
-        } else {
-            Personagem* temp = encontrarMinimoAVL(no->right);
-            strcpy(no->nome, temp->nome);
-            no->hp = temp->hp;
-            no->ataque = temp->ataque;
-            no->x = temp->x;
-            no->y = temp->y;
-            no->equipe = temp->equipe;
-            no->right = removerPersonagemAVL(no->right, temp->nome);
-        }
+        no->left = NULL;
+        no->right = NULL;
+        no->height = 1;
+
+        if (esquerda == NULL)
+            return direita;
+        if (direita == NULL)
+            return esquerda;
+
+        Personagem* sucessor = NULL;
+        direita = desligarMinimoAVL(direita, &sucessor);
+        sucessor->left = esquerda;
+        sucessor->right = direita;
+        no = sucessor;
     }
 
-    if (no == NULL)
-        return no;
-    atualizarAltura(no);
-
-    int balanceamento = getBalanceamento(no);
-
-    if (balanceamento > 1 && getBalanceamento(no->left) >= 0)
-        return rotacaoDireita(no);
-
-    if (balanceamento > 1 && getBalanceamento(no->left) < 0) {
-        no->left = rotacaoEsquerda(no->left);
-        return rotacaoDireita(no);
-    }
-
-    if (balanceamento < -1 && getBalanceamento(no->right) <= 0)
-        return rotacaoEsquerda(no);
-
-    if (balanceamento < -1 && getBalanceamento(no->right) > 0) {
-        no->right = rotacaoDireita(no->right);
-        return rotacaoEsquerda(no);
-    }
-
-    return no;
+    return balancearNo(no);
 }
+
 void liberarArvoreAVL(Personagem* no) {
     if (no != NULL) {
         liberarArvoreAVL(no->left);
@@ -187,54 +203,65 @@ void liberarArvoreAVL(Personagem* no) {
     }
 }
 
-Personagem* removerMortosAVL(Personagem* raiz) {
-    if (raiz == NULL) {
+/* Procura qualquer personagem com HP <= 0 na árvore. */
+static Personagem* encontrarMortoAVL(Personagem* no) {
+    if (no == NULL)
         return NULL;
-    }
+    if (no->hp <= 0)
+        return no;
+    Personagem* morto = encontrarMortoAVL(no->left);
+    if (morto != NULL)
+        return morto;
+    return encontrarMortoAVL(no->right);
+}
 
-    raiz->left = removerMortosAVL(raiz->left);
-
-    raiz->right = removerMortosAVL(raiz->right);
-
-    if (raiz->hp <= 0) {
-        printf("%s foi eliminado!\n", raiz->nome);
-        return removerPersonagemAVL(raiz, raiz->nome);
+/*
+ * Tira da árvore (sem liberar) todos os personagens com HP <= 0.
+ * Remove um de cada vez a partir da raiz, para a árvore continuar balanceada.
+ */
+Personagem* removerMortosAVL(Personagem* raiz) {
+    Personagem* morto;
+    while ((morto = encontrarMortoAVL(raiz)) != NULL) {
+        printf("%s foi eliminado!\n", morto->nome);
+        raiz = removerPersonagemAVL(raiz, morto->nome);
     }
     return raiz;
 }
 
-double calcularDistancia(Personagem* p1, Personagem* p2) {
-    int dx = p1->x - p2->x;
-    int dy = p1->y - p2->y;
-    return sqrt(pow(dx, 2) + pow(dy, 2));
+static double calcularDistancia(const Personagem* p1, const Personagem* p2) {
+    double dx = p1->x - p2->x;
+    double dy = p1->y - p2->y;
+    return sqrt(dx * dx + dy * dy);
+}
+
+/* Antes era uma função aninhada (extensão do GCC); agora é uma função comum. */
+static void encontrarAlvoProximoRecursivo(Personagem* no, const Personagem* atacante,
+                                          Personagem** alvoMaisProximo, double* menorDistancia) {
+    if (no == NULL) {
+        return;
+    }
+
+    if (no->equipe != atacante->equipe && no->hp > 0) {
+        double distancia = calcularDistancia(atacante, no);
+
+        if (distancia <= 1.5) {
+            if (*alvoMaisProximo == NULL || distancia < *menorDistancia) {
+                *menorDistancia = distancia;
+                *alvoMaisProximo = no;
+            }
+        }
+    }
+
+    encontrarAlvoProximoRecursivo(no->left, atacante, alvoMaisProximo, menorDistancia);
+
+    encontrarAlvoProximoRecursivo(no->right, atacante, alvoMaisProximo, menorDistancia);
 }
 
 Personagem* encontrarAlvoProximoAVL(Personagem* atacante, Personagem* raizArvore) {
     Personagem* alvoMaisProximo = NULL;
     double menorDistancia = -1.0;
 
-    void _encontrarAlvoProximoRecursivo(Personagem* no) {
-        if (no == NULL) {
-            return;
-        }
-
-        if (no->equipe != atacante->equipe && no->hp > 0) {
-            double distancia = calcularDistancia(atacante, no);
-
-            if (distancia <= 1.5) {
-                if (alvoMaisProximo == NULL || distancia < menorDistancia) {
-                    menorDistancia = distancia;
-                    alvoMaisProximo = no;
-                }
-            }
-        }
-        
-        _encontrarAlvoProximoRecursivo(no->left);
-        
-        _encontrarAlvoProximoRecursivo(no->right);
-    }
-
-    _encontrarAlvoProximoRecursivo(raizArvore);
+    encontrarAlvoProximoRecursivo(raizArvore, atacante, &alvoMaisProximo, &menorDistancia);
     return alvoMaisProximo;
 }
 
@@ -258,7 +285,7 @@ void atualizarMapaAVL(Personagem* no) {
         return;
     }
     atualizarMapaAVL(no->left);
-    if (no->hp > 0) { 
+    if (no->hp > 0) {
         char c = (no->equipe == 0) ? 'H' : 'I';
         if (no->x >= 0 && no->x < TAM && no->y >= 0 && no->y < TAM) {
             mapa[no->x][no->y] = c;

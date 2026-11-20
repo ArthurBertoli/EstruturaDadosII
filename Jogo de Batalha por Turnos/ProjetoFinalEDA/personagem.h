@@ -19,10 +19,12 @@ void mover(Personagem* p, int dx, int dy);
 
 Personagem* inserirPersonagemAVL(Personagem* no, Personagem* novoPersonagem);
 
+/* Desliga o nó da árvore sem liberar a memória (o personagem continua na fila de turnos). */
 Personagem* removerPersonagemAVL(Personagem* no, const char* nome);
 
 void liberarArvoreAVL(Personagem* no);
 
+/* Retira da árvore, sem liberar, os personagens com HP <= 0. */
 Personagem* removerMortosAVL(Personagem* raiz);
 
 int getAltura(Personagem* no);

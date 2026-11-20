@@ -4,7 +4,7 @@
 
 char mapa[TAM][TAM];
 
-void inicializarMapa() {
+void inicializarMapa(void) {
     for (int i = 0; i < TAM; i++)
         for (int j = 0; j < TAM; j++)
             mapa[i][j] = '.';
@@ -16,7 +16,7 @@ void atualizarMapa(Personagem* raiz_avl) {
     atualizarMapaAVL(raiz_avl); 
 }
 
-void exibirMapa() {
+void exibirMapa(void) {
     printf("\nMapa:\n");
     for (int i = 0; i < TAM; i++) {
         for (int j = 0; j < TAM; j++) {
